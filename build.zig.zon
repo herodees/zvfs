@@ -1,7 +1,7 @@
 .{
-    .name = .zwfs,
-    .version = "0.2.1",
-    .fingerprint = 0x8ed30d96de680c8b,
+    .name = .zvfs,
+    .version = "0.3.2",
+    .fingerprint = 0x8f1167a1de680c8b,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{},
     .paths = .{
@@ -10,6 +10,7 @@
         "vfs.zig",
         "vfs.h",
         "vfs.c",
+        "vfs_directory.h",
         "deps",
         "tests",
         "CMakeLists.txt",

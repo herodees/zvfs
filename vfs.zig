@@ -1,4 +1,5 @@
 const c = @import("vfs_c");
+fn sv(s: []const u8) c.vfs_str_t { return .{ .ptr = s.ptr, .len = s.len }; }
 pub const Mount = c.vfs_mount_t;
 pub const Error = error{ NotFound, Invalid, ReadOnly, Io, OutOfMemory, Busy, MapFull };
 fn check(r: c.vfs_result_t) Error!void {
@@ -33,11 +34,11 @@ pub const View = struct {
 };
 pub const Transaction = struct {
     raw: ?*c.vfs_txn_t,
-    pub fn put(self: *Transaction, key: [:0]const u8, data: []const u8) Error!void {
-        try check(c.vfs_txn_put(self.raw orelse return error.Invalid, key.ptr, data.ptr, data.len));
+    pub fn put(self: *Transaction, key: []const u8, data: []const u8) Error!void {
+        try check(c.vfs_txn_put(self.raw orelse return error.Invalid, sv(key), data.ptr, data.len));
     }
-    pub fn delete(self: *Transaction, key: [:0]const u8) Error!void {
-        try check(c.vfs_txn_delete(self.raw orelse return error.Invalid, key.ptr));
+    pub fn delete(self: *Transaction, key: []const u8) Error!void {
+        try check(c.vfs_txn_delete(self.raw orelse return error.Invalid, sv(key)));
     }
     pub fn commit(self: *Transaction) Error!void {
         const raw = self.raw orelse return error.Invalid;
@@ -58,49 +59,50 @@ pub const Vfs = struct {
     pub fn initMode(mode: Mode) Error!Vfs {
         return .{ .raw = c.vfs_create_mode(if (mode == .editor) c.VFS_MODE_EDITOR else c.VFS_MODE_GAME) orelse return error.OutOfMemory };
     }
-    pub fn replace(self: *Vfs, id: Mount, source: [:0]const u8, map_size: usize) Error!void {
-        try check(c.vfs_replace(self.raw, id, source.ptr, map_size));
+    pub fn replace(self: *Vfs, id: Mount, source: []const u8, map_size: usize) Error!void {
+        try check(c.vfs_replace(self.raw, id, sv(source), map_size));
     }
-    pub fn view(self: *Vfs, path: [:0]const u8) Error!View {
+    pub fn view(self: *Vfs, path: []const u8) Error!View {
         var result: View = undefined;
-        try check(c.vfs_view(self.raw, path.ptr, &result.raw));
+        try check(c.vfs_view(self.raw, sv(path), &result.raw));
         return result;
     }
-    pub fn exists(self: *Vfs, path: [:0]const u8) Error!bool {
-        const r = c.vfs_exists(self.raw, path.ptr);
+    pub fn exists(self: *Vfs, path: []const u8) Error!bool {
+        const r = c.vfs_exists(self.raw, sv(path));
         if (r == c.VFS_NOT_FOUND) return false;
         try check(r);
         return true;
     }
-    pub fn begin(self: *Vfs, ns: [:0]const u8) Error!Transaction {
+    pub fn begin(self: *Vfs, ns: []const u8) Error!Transaction {
         var raw: ?*c.vfs_txn_t = null;
-        try check(c.vfs_txn_begin(self.raw, ns.ptr, &raw));
+        try check(c.vfs_txn_begin(self.raw, sv(ns), &raw));
         return .{ .raw = raw };
     }
-    pub fn list(self: *Vfs, prefix: [:0]const u8, cb: ListFn, userdata: ?*anyopaque) Error!void {
-        try check(c.vfs_list(self.raw, prefix.ptr, cb, userdata));
+    pub fn list(self: *Vfs, prefix: []const u8, cb: ListFn, userdata: ?*anyopaque) Error!void {
+        try check(c.vfs_list(self.raw, sv(prefix), cb, userdata));
     }
     pub fn deinit(self: *Vfs) void { c.vfs_destroy(self.raw); self.* = undefined; }
-    pub fn mountMdb(self: *Vfs, ns: [:0]const u8, source: [:0]const u8, opt: Options) Error!Mount {
+    pub fn mountMdb(self: *Vfs, ns: []const u8, source: []const u8, opt: Options) Error!Mount {
         var id: Mount = 0;
-        try check(c.vfs_mount_mdb(self.raw, ns.ptr, source.ptr, opt.priority, @intFromBool(opt.writable), opt.map_size, &id));
+        try check(c.vfs_mount_mdb(self.raw, sv(ns), sv(source), opt.priority, @intFromBool(opt.writable), opt.map_size, &id));
         return id;
     }
-    pub fn mountDir(self: *Vfs, ns: [:0]const u8, source: [:0]const u8, priority: c_int) Error!Mount {
+    pub fn mountDir(self: *Vfs, ns: []const u8, source: []const u8, priority: c_int) Error!Mount {
         var id: Mount = 0;
-        try check(c.vfs_mount_dir(self.raw, ns.ptr, source.ptr, priority, &id));
+        try check(c.vfs_mount_dir(self.raw, sv(ns), sv(source), priority, &id));
         return id;
     }
+    pub fn refresh(self: *Vfs, id: Mount) Error!void { try check(c.vfs_refresh(self.raw, id)); }
     pub fn unmount(self: *Vfs, id: Mount) Error!void { try check(c.vfs_unmount(self.raw, id)); }
-    pub fn get(self: *Vfs, path: [:0]const u8) Error!Blob {
+    pub fn get(self: *Vfs, path: []const u8) Error!Blob {
         var blob: Blob = undefined;
-        try check(c.vfs_get(self.raw, path.ptr, &blob.raw));
+        try check(c.vfs_get(self.raw, sv(path), &blob.raw));
         return blob;
     }
-    pub fn put(self: *Vfs, path: [:0]const u8, data: []const u8) Error!void {
-        try check(c.vfs_put(self.raw, path.ptr, data.ptr, data.len));
+    pub fn put(self: *Vfs, path: []const u8, data: []const u8) Error!void {
+        try check(c.vfs_put(self.raw, sv(path), data.ptr, data.len));
     }
-    pub fn delete(self: *Vfs, path: [:0]const u8) Error!void { try check(c.vfs_delete(self.raw, path.ptr)); }
+    pub fn delete(self: *Vfs, path: []const u8) Error!void { try check(c.vfs_delete(self.raw, sv(path))); }
 };
 pub const init = Vfs.init;
 

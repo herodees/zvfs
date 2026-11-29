@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /**
- * zwfs - Blob-oriented virtual file system.
+ * zvfs - Blob-oriented virtual file system.
  *
  * Virtual paths have the form "namespace:/relative/key". Namespaces and
  * keys are case-sensitive. Keys use UTF-8 and forward slashes, with no
@@ -23,7 +23,7 @@ extern "C" {
  *   VFS instances and drain active I/O, views and transactions first.
  *   The same handle must not be used concurrently by multiple threads.
  *   Write transactions must be used and completed on their creating thread.
- *   LMDB provides database-level synchronization; zwfs adds no mutexes.
+ *   LMDB provides database-level synchronization; zvfs adds no mutexes.
  *
  * Ownership:
  *   VFS instances, transactions, views and blobs are owning handles.
@@ -42,6 +42,12 @@ typedef struct vfs_txn vfs_txn_t;
 
 /** Mount identifier, valid only within its originating VFS instance. */
 typedef uint64_t vfs_mount_t;
+
+typedef struct { const char *ptr; size_t len; } vfs_str_t;
+static inline vfs_str_t vfs_str(const char *ptr, size_t len) {
+    vfs_str_t s = {ptr, len}; return s;
+}
+#define VFS_STR(s) vfs_str((s), sizeof(s)-1)
 
 /** Owned binary data. Release with vfs_blob_free(). */
 typedef struct {
@@ -84,7 +90,7 @@ typedef enum {
  * Return zero to continue or nonzero to stop successfully.
  * Do not reenter VFS operations from the callback.
  */
-typedef int (*vfs_list_fn)(const char *key, void *userdata);
+typedef int (*vfs_list_fn)(vfs_str_t key, void *userdata);
 
 /* -------------------------------------------------------------------------
  * Instance lifecycle
@@ -114,13 +120,15 @@ void vfs_destroy(vfs_t *fs);
  * out_mount: Receives the new identifier on success.
  *
  * Only one writable mount per namespace is allowed. It always has read
- * precedence. Opening the same physical MDB twice is rejected, including
- * across VFS instances. LMDB may create a companion lock file.
+ * precedence. The caller must ensure that the same physical MDB is not
+ * opened by multiple independent LMDB environments in one process,
+ * including across VFS instances and path aliases. This is not checked.
+ * LMDB may create a companion lock file.
  */
 vfs_result_t vfs_mount_mdb(
     vfs_t *fs,
-    const char *namespace_name,
-    const char *source,
+    vfs_str_t namespace_name,
+    vfs_str_t source,
     int priority,
     int writable,
     size_t map_size,
@@ -128,17 +136,21 @@ vfs_result_t vfs_mount_mdb(
 );
 
 /**
- * Mount a live, uncached, read-only directory in editor mode.
- * Exact-case lookup and symlink rejection are implemented on POSIX.
- * The Windows directory backend currently returns VFS_IO.
+ * Mount an indexed, read-only directory in editor mode.
+ * Exact-case lookup uses a mount-time index. Refresh after name changes. Trusted assets only;
+ * symlink rejection is best effort, not a security boundary. Keep the
+ * working directory unchanged when using relative mount paths.
  */
 vfs_result_t vfs_mount_dir(
     vfs_t *fs,
-    const char *namespace_name,
-    const char *source,
+    vfs_str_t namespace_name,
+    vfs_str_t source,
     int priority,
     vfs_mount_t *out_mount
 );
+
+/** Rebuild directory index. On failure the previous index remains active. */
+vfs_result_t vfs_refresh(vfs_t *fs, vfs_mount_t mount);
 
 /** Remove a mount. All active I/O and borrowed handles must be drained. */
 vfs_result_t vfs_unmount(vfs_t *fs, vfs_mount_t mount);
@@ -146,12 +158,13 @@ vfs_result_t vfs_unmount(vfs_t *fs, vfs_mount_t mount);
 /**
  * Replace an MDB while preserving its namespace, ID, access and ordering.
  * On failure, the original mount remains registered. Directory mounts
- * cannot be replaced with this function.
+ * cannot be replaced with this function. The replacement must be a
+ * different physical MDB that is not already open in this process.
  */
 vfs_result_t vfs_replace(
     vfs_t *fs,
     vfs_mount_t mount,
-    const char *source,
+    vfs_str_t source,
     size_t map_size
 );
 
@@ -160,10 +173,11 @@ vfs_result_t vfs_replace(
  * ------------------------------------------------------------------------- */
 
 /** Validate a complete virtual blob path without accessing storage. */
-vfs_result_t vfs_path_validate(const char *path);
+vfs_result_t vfs_path_validate(vfs_str_t path);
 
-/** Return VFS_OK if a resource resolves, or VFS_NOT_FOUND if absent. */
-vfs_result_t vfs_exists(vfs_t *fs, const char *path);
+/** Return VFS_OK if a resource resolves, or VFS_NOT_FOUND if absent.
+ * Directory results reflect the last successful index refresh. */
+vfs_result_t vfs_exists(vfs_t *fs, vfs_str_t path);
 
 /**
  * Enumerate unique relative keys matching a virtual byte prefix.
@@ -174,7 +188,7 @@ vfs_result_t vfs_exists(vfs_t *fs, const char *path);
  */
 vfs_result_t vfs_list(
     vfs_t *fs,
-    const char *prefix,
+    vfs_str_t prefix,
     vfs_list_fn callback,
     void *userdata
 );
@@ -193,7 +207,7 @@ vfs_result_t vfs_list(
  */
 vfs_result_t vfs_view(
     vfs_t *fs,
-    const char *path,
+    vfs_str_t path,
     vfs_view_t *out_view
 );
 
@@ -206,7 +220,7 @@ void vfs_view_release(vfs_view_t *view);
  */
 vfs_result_t vfs_get(
     vfs_t *fs,
-    const char *path,
+    vfs_str_t path,
     vfs_blob_t *out_blob
 );
 
@@ -224,7 +238,7 @@ void vfs_blob_free(vfs_blob_t *blob);
  */
 vfs_result_t vfs_put(
     vfs_t *fs,
-    const char *path,
+    vfs_str_t path,
     const void *data,
     size_t size
 );
@@ -233,7 +247,7 @@ vfs_result_t vfs_put(
  * Physically delete a key from the writable MDB. No tombstones are stored;
  * a matching key in a lower-priority mount becomes visible again.
  */
-vfs_result_t vfs_delete(vfs_t *fs, const char *path);
+vfs_result_t vfs_delete(vfs_t *fs, vfs_str_t path);
 
 /* -------------------------------------------------------------------------
  * Batch write transactions
@@ -247,7 +261,7 @@ vfs_result_t vfs_delete(vfs_t *fs, const char *path);
  */
 vfs_result_t vfs_txn_begin(
     vfs_t *fs,
-    const char *namespace_name,
+    vfs_str_t namespace_name,
     vfs_txn_t **out_txn
 );
 
@@ -257,13 +271,13 @@ vfs_result_t vfs_txn_begin(
  */
 vfs_result_t vfs_txn_put(
     vfs_txn_t *txn,
-    const char *key,
+    vfs_str_t key,
     const void *data,
     size_t size
 );
 
 /** Delete a relative key. VFS_NOT_FOUND does not poison the transaction. */
-vfs_result_t vfs_txn_delete(vfs_txn_t *txn, const char *key);
+vfs_result_t vfs_txn_delete(vfs_txn_t *txn, vfs_str_t key);
 
 /** Commit atomically. Consumes the transaction even on failure. */
 vfs_result_t vfs_txn_commit(vfs_txn_t *txn);
