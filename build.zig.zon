@@ -1,0 +1,19 @@
+.{
+    .name = .zwfs,
+    .version = "0.2.1",
+    .fingerprint = 0x8ed30d96de680c8b,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "vfs.zig",
+        "vfs.h",
+        "vfs.c",
+        "deps",
+        "tests",
+        "CMakeLists.txt",
+        "README.md",
+        ".gitignore",
+    },
+}

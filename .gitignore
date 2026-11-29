@@ -1,0 +1,33 @@
+# Zig build outputs
+.zig-cache/
+zig-cache/
+zig-out/
+
+# CMake and native build outputs
+/build/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CTestTestfile.cmake
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+
+# Runtime LMDB locks and local saves (keep distributable MDB files trackable)
+*.mdb-lock
+/saves/
+/test-output/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
