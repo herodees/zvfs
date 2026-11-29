@@ -1,4 +1,4 @@
-# zwfs 0.2.1
+# zvfs 0.2.1
 
 Compact C11 blob VFS with a Zig wrapper.
 
